@@ -18,6 +18,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.Executors;
+import java.util.function.Consumer;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
@@ -51,15 +52,26 @@ public final class NetworkSampler implements AutoCloseable {
     private final AdapterFilter adapterFilter;
     private final Bucketizer bucketizer;
     private final ScheduledExecutorService executor;
+    private final Consumer<SampleTotals> totalsListener;
     private final Map<String, Long> previousTotals = new HashMap<>();
 
     private boolean started;
 
     public NetworkSampler() {
-        this(DEFAULT_INTERVAL, AdapterFilter.defaults());
+        this(DEFAULT_INTERVAL, AdapterFilter.defaults(), totals -> {
+        });
     }
 
     public NetworkSampler(Duration interval, AdapterFilter adapterFilter) {
+        this(interval, adapterFilter, totals -> {
+        });
+    }
+
+    public NetworkSampler(
+            Duration interval,
+            AdapterFilter adapterFilter,
+            Consumer<SampleTotals> totalsListener
+    ) {
         Objects.requireNonNull(interval, "interval");
         if (interval.compareTo(MIN_INTERVAL) < 0 || interval.compareTo(MAX_INTERVAL) > 0) {
             throw new IllegalArgumentException("Sample interval must be between 1 and 60 seconds");
@@ -67,6 +79,7 @@ public final class NetworkSampler implements AutoCloseable {
 
         this.interval = interval;
         this.adapterFilter = Objects.requireNonNull(adapterFilter, "adapterFilter");
+        this.totalsListener = Objects.requireNonNull(totalsListener, "totalsListener");
         this.bucketizer = new Bucketizer();
         this.executor = Executors.newSingleThreadScheduledExecutor(runnable -> {
             Thread thread = new Thread(runnable, "network-sampler");
@@ -93,6 +106,10 @@ public final class NetworkSampler implements AutoCloseable {
         started = false;
         executor.shutdownNow();
         System.out.println("sampler stopped");
+    }
+
+    public synchronized void resetCounters() {
+        previousTotals.clear();
     }
 
     @Override
@@ -148,12 +165,23 @@ public final class NetworkSampler implements AutoCloseable {
             logDelta(new UsageDelta(sampledAt, adapter.name(), deltaBytes, bucket, counterReset));
         }
 
+        SampleTotals totals = new SampleTotals(sampledAt, offPeakBytes, peakBytes);
+        logSummary(totals, includedAdapters);
+
+        try {
+            totalsListener.accept(totals);
+        } catch (RuntimeException exception) {
+            System.err.println("Sample listener failed: " + exception.getMessage());
+        }
+    }
+
+    private static void logSummary(SampleTotals totals, int includedAdapters) {
         System.out.printf(
                 Locale.ENGLISH,
                 "ts=%s sampleTotal offPeakBytes=%d peakBytes=%d adapters=%d%n",
-                LOG_TIME.format(sampledAt),
-                offPeakBytes,
-                peakBytes,
+                LOG_TIME.format(totals.sampledAt()),
+                totals.offPeakBytes(),
+                totals.peakBytes(),
                 includedAdapters
         );
     }
