@@ -91,6 +91,10 @@ public final class UsageStore implements AutoCloseable {
         return database.query(dailyRepository::findAll);
     }
 
+    public List<DailyRecord> findDailyBetween(LocalDate from, LocalDate to) throws SQLException {
+        return database.query(connection -> dailyRepository.findBetween(connection, from, to));
+    }
+
     public Optional<CycleRecord> findCycle(String key) throws SQLException {
         return database.query(connection -> cycleRepository.findByKey(connection, key));
     }
