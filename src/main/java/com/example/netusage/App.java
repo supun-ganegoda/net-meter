@@ -7,8 +7,12 @@ import com.example.netusage.store.CycleRecord;
 import com.example.netusage.store.DailyRecord;
 import com.example.netusage.store.UsageStore;
 import com.example.netusage.ui.DashboardView;
+import com.example.netusage.ui.TrayManager;
 import com.example.netusage.util.AppData;
+import com.example.netusage.util.Autostart;
 import com.example.netusage.util.CycleCalculator;
+import com.example.netusage.util.Format;
+import com.example.netusage.util.SingleInstance;
 import javafx.application.Application;
 import javafx.application.Platform;
 import javafx.scene.Scene;
@@ -26,6 +30,9 @@ public class App extends Application {
     private volatile UsageStore usageStore;
     private volatile NetworkSampler sampler;
     private volatile DashboardView dashboard;
+    private volatile TrayManager tray;
+    private volatile SingleInstance singleInstance;
+    private volatile Stage window;
     private volatile boolean rebootedSinceLastRun;
     private volatile LocalDate liveDate;
 
@@ -39,9 +46,24 @@ public class App extends Application {
     private long initialPeakBytes;
     private long initialCycleUsedBytes;
     private List<DailyRecord> initialWeekRecords = List.of();
+    private boolean autostartEnabled;
+    private boolean trayOnly;
+    private boolean trayInstalled;
+    private boolean secondaryInstance;
 
     @Override
     public void init() throws Exception {
+        singleInstance = SingleInstance.acquire(AppData.directory(), this::requestShowDashboard);
+        if (singleInstance == null) {
+            SingleInstance.signalExisting(AppData.directory());
+            secondaryInstance = true;
+            System.out.println("another instance is running; requested dashboard show");
+            return;
+        }
+
+        trayOnly = getParameters().getRaw().contains("--tray");
+        autostartEnabled = Autostart.isEnabled();
+
         usageStore = UsageStore.open(AppData.directory());
         rebootedSinceLastRun = usageStore.detectRebootSinceLastRun();
 
@@ -82,6 +104,14 @@ public class App extends Application {
 
     @Override
     public void start(Stage stage) {
+        if (secondaryInstance) {
+            Platform.exit();
+            return;
+        }
+
+        Platform.setImplicitExit(false);
+        window = stage;
+
         DashboardView view = new DashboardView(
                 dashboardDate,
                 initialOffPeakBytes,
@@ -102,7 +132,38 @@ public class App extends Application {
         stage.setMinHeight(520);
         stage.setMaxWidth(480);
         stage.setMaxHeight(720);
-        stage.show();
+        stage.setOnCloseRequest(event -> {
+            if (trayInstalled) {
+                event.consume();
+                stage.hide();
+                System.out.println("window hidden to tray");
+            } else {
+                Platform.exit();
+            }
+        });
+
+        try {
+            tray = new TrayManager(
+                    autostartEnabled,
+                    this::requestShowDashboard,
+                    null,
+                    null,
+                    null,
+                    Platform::exit
+            );
+            trayInstalled = true;
+            updateTrayTooltip(initialOffPeakBytes, initialPeakBytes);
+            System.out.println("tray icon installed");
+        } catch (Exception exception) {
+            trayInstalled = false;
+            System.err.println("Failed to install tray icon: " + exception.getMessage());
+        }
+
+        if (trayOnly && trayInstalled) {
+            System.out.println("started in tray-only mode");
+        } else {
+            stage.show();
+        }
 
         sampler = new NetworkSampler(
                 Duration.ofSeconds(5),
@@ -134,6 +195,12 @@ public class App extends Application {
                 System.err.println("Failed to close usage store: " + exception.getMessage());
             }
         }
+        if (tray != null) {
+            tray.close();
+        }
+        if (singleInstance != null) {
+            singleInstance.close();
+        }
     }
 
     private void updateDashboard(SampleTotals sample) {
@@ -160,11 +227,49 @@ public class App extends Application {
 
         DashboardView view = dashboard;
         if (view != null) {
-            Platform.runLater(() -> view.updateToday(sampleDate, offPeak, peak, cycleUsed));
+            Platform.runLater(() -> {
+                view.updateToday(sampleDate, offPeak, peak, cycleUsed);
+                updateTrayTooltip(offPeak, peak);
+            });
         }
     }
 
+    private void requestShowDashboard() {
+        Platform.runLater(() -> {
+            Stage stage = window;
+            if (stage == null) {
+                return;
+            }
+            if (stage.isIconified()) {
+                stage.setIconified(false);
+            }
+            if (!stage.isShowing()) {
+                stage.show();
+            }
+            stage.toFront();
+            stage.requestFocus();
+            System.out.println("dashboard shown");
+        });
+    }
+
+    private void updateTrayTooltip(long offPeakBytes, long peakBytes) {
+        TrayManager currentTray = tray;
+        if (currentTray == null) {
+            return;
+        }
+
+        long totalBytes = Math.addExact(offPeakBytes, peakBytes);
+        currentTray.setTooltip(String.format(
+                Locale.ENGLISH,
+                "Today: %s GB (off %s / peak %s)",
+                Format.decimalGigabytes(totalBytes),
+                Format.decimalGigabytes(offPeakBytes),
+                Format.decimalGigabytes(peakBytes)
+        ));
+    }
+
     public static void main(String[] args) {
+        System.setProperty("java.awt.headless", "false");
         launch(args);
     }
 }
