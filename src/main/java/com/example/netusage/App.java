@@ -7,6 +7,7 @@ import com.example.netusage.store.CycleRecord;
 import com.example.netusage.store.DailyRecord;
 import com.example.netusage.store.UsageStore;
 import com.example.netusage.ui.DashboardView;
+import com.example.netusage.ui.HistoryWindow;
 import com.example.netusage.ui.TrayManager;
 import com.example.netusage.util.AppData;
 import com.example.netusage.util.Autostart;
@@ -24,15 +25,20 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
 public class App extends Application {
     private volatile UsageStore usageStore;
     private volatile NetworkSampler sampler;
     private volatile DashboardView dashboard;
+    private volatile HistoryWindow historyWindow;
     private volatile TrayManager tray;
     private volatile SingleInstance singleInstance;
     private volatile Stage window;
+    private volatile ExecutorService ioExecutor;
     private volatile boolean rebootedSinceLastRun;
     private volatile LocalDate liveDate;
 
@@ -110,6 +116,11 @@ public class App extends Application {
         }
 
         Platform.setImplicitExit(false);
+        ioExecutor = Executors.newSingleThreadExecutor(runnable -> {
+            Thread thread = new Thread(runnable, "ui-io");
+            thread.setDaemon(true);
+            return thread;
+        });
         window = stage;
 
         DashboardView view = new DashboardView(
@@ -119,7 +130,14 @@ public class App extends Application {
                 initialCycleUsedBytes,
                 initialWeekRecords
         );
-        view.setActions(null, null, null, Platform::exit);
+        historyWindow = new HistoryWindow(
+                stage,
+                this::loadDailyHistory,
+                ioExecutor,
+                exception -> System.err.println("Failed to load history: " + exception.getMessage())
+        );
+
+        view.setActions(this::requestShowHistory, null, null, Platform::exit);
         dashboard = view;
 
         Scene scene = new Scene(view, 380, 560);
@@ -146,7 +164,7 @@ public class App extends Application {
             tray = new TrayManager(
                     autostartEnabled,
                     this::requestShowDashboard,
-                    null,
+                    this::requestShowHistory,
                     null,
                     null,
                     Platform::exit
@@ -185,8 +203,19 @@ public class App extends Application {
         if (dashboard != null) {
             dashboard.dispose();
         }
+        if (historyWindow != null) {
+            historyWindow.hide();
+        }
         if (sampler != null) {
             sampler.stop();
+        }
+        if (ioExecutor != null) {
+            ioExecutor.shutdownNow();
+            try {
+                ioExecutor.awaitTermination(2, TimeUnit.SECONDS);
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+            }
         }
         if (usageStore != null) {
             try {
@@ -250,6 +279,25 @@ public class App extends Application {
             stage.requestFocus();
             System.out.println("dashboard shown");
         });
+    }
+
+    private void requestShowHistory() {
+        Platform.runLater(() -> {
+            HistoryWindow currentHistory = historyWindow;
+            if (currentHistory == null) {
+                return;
+            }
+            currentHistory.showAndRefresh();
+            System.out.println("history window shown");
+        });
+    }
+
+    private List<DailyRecord> loadDailyHistory() {
+        try {
+            return usageStore.findAllDaily();
+        } catch (SQLException exception) {
+            throw new RuntimeException("Unable to read daily history", exception);
+        }
     }
 
     private void updateTrayTooltip(long offPeakBytes, long peakBytes) {

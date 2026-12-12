@@ -133,3 +133,103 @@
 .danger-button:pressed {
     -fx-background-color: #ffd4ce;
 }
+
+.window-root {
+    -fx-background-color: linear-gradient(to bottom right, #f7faff, #e8f0fa);
+}
+
+.window-title {
+    -fx-font-size: 22px;
+    -fx-font-weight: 800;
+    -fx-text-fill: #13233b;
+}
+
+.window-subtitle {
+    -fx-font-size: 12px;
+    -fx-text-fill: #687a91;
+}
+
+.filters {
+    -fx-padding: 10 0 0 0;
+}
+
+.field-label {
+    -fx-font-size: 11px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #61738c;
+}
+
+.field .date-picker {
+    -fx-background-color: rgba(255, 255, 255, 0.95);
+    -fx-background-radius: 10;
+    -fx-border-radius: 10;
+    -fx-border-color: rgba(183, 203, 229, 0.8);
+    -fx-border-width: 1;
+}
+
+.status-text {
+    -fx-font-size: 11px;
+    -fx-text-fill: #687a91;
+}
+
+.error-label {
+    -fx-font-size: 11px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #b42318;
+}
+
+.history-table {
+    -fx-background-color: rgba(255, 255, 255, 0.96);
+    -fx-background-radius: 14;
+    -fx-border-radius: 14;
+    -fx-border-color: rgba(186, 205, 229, 0.62);
+    -fx-border-width: 1;
+    -fx-padding: 1;
+}
+
+.history-table .column-header-background {
+    -fx-background-color: #edf4fc;
+    -fx-background-radius: 13 13 0 0;
+}
+
+.history-table .column-header,
+.history-table .filler {
+    -fx-background-color: transparent;
+    -fx-size: 38;
+}
+
+.history-table .column-header .label {
+    -fx-font-size: 11px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #415673;
+    -fx-alignment: center-left;
+}
+
+.history-table .table-row-cell {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent transparent rgba(215, 226, 240, 0.8) transparent;
+    -fx-cell-size: 34;
+}
+
+.history-table .table-row-cell:hover {
+    -fx-background-color: #f4f8fd;
+}
+
+.history-table .table-row-cell:selected {
+    -fx-background-color: #dfeafb;
+}
+
+.history-table .table-cell {
+    -fx-font-size: 12px;
+    -fx-text-fill: #253a57;
+    -fx-padding: 0 10;
+}
+
+.history-table .table-row-cell:selected .table-cell {
+    -fx-text-fill: #17345f;
+}
+
+.history-table .placeholder .label {
+    -fx-font-size: 12px;
+    -fx-text-fill: #687a91;
+}
