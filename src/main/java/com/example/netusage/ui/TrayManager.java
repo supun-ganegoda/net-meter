@@ -3,38 +3,63 @@ package com.example.netusage.ui;
 
 import com.example.netusage.util.Autostart;
 
+import com.sun.jna.Native;
+import com.sun.jna.platform.win32.Kernel32;
+import com.sun.jna.platform.win32.User32;
+import com.sun.jna.platform.win32.WinDef.*;
+import com.sun.jna.platform.win32.WinUser;
+
 import javax.imageio.ImageIO;
 import javax.swing.*;
 import javax.swing.border.*;
 import javax.swing.plaf.basic.BasicMenuItemUI;
+
 import java.awt.*;
 import java.awt.event.*;
 import java.awt.geom.RoundRectangle2D;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 public final class TrayManager implements AutoCloseable {
 
-    // Menu colors
+    private static final int WM_LBUTTONDOWN = 0x0201;
+    private static final int WM_RBUTTONDOWN = 0x0204;
+    private static final int WM_MBUTTONDOWN = 0x0207;
+    private static final int WM_XBUTTONDOWN = 0x020B;
+
     private static final Color MENU_BACKGROUND = Color.WHITE;
     private static final Color MENU_BORDER = new Color(220, 225, 233);
-
     private static final Color TEXT_COLOR = new Color(38, 43, 52);
     private static final Color MUTED_COLOR = new Color(165, 171, 181);
-
     private static final Color HOVER_COLOR = new Color(234, 242, 255);
 
     private static final Font MENU_FONT =
-            new Font("Segoe UI", Font.PLAIN, 13);
+            new Font("Segoe UI", Font.PLAIN, 12);
+
+    private static final int ITEM_PADDING_VERTICAL = 3;
+    private static final int ITEM_PADDING_HORIZONTAL = 7;
 
     private final SystemTray systemTray;
     private final TrayIcon trayIcon;
 
-    private final JPopupMenu menu;
+    private final JWindow popupWindow;
+    private final JPanel menuPanel;
     private final JMenuItem autostartItem;
-    private final JWindow popupAnchor;
 
     private volatile boolean autostartEnabled;
+    private volatile boolean closing;
+
+    // Native Windows mouse hook
+    private volatile WinUser.HHOOK mouseHook;
+    private volatile Rectangle popupBounds;
+
+    private volatile int hookThreadId;
+
+    private Thread hookThread;
+    private WinUser.LowLevelMouseProc mouseHookCallback;
+
     private long lastShowRequest;
 
     public TrayManager(
@@ -58,18 +83,66 @@ public final class TrayManager implements AutoCloseable {
                 "Network Usage Widget"
         );
 
-        this.trayIcon.setImageAutoSize(true);
+        trayIcon.setImageAutoSize(true);
 
-        // Transparent popup anchor.
-        popupAnchor = new JWindow();
-        popupAnchor.setSize(1, 1);
-        popupAnchor.setBackground(new Color(0, 0, 0, 0));
-        popupAnchor.setFocusableWindowState(false);
+        // Popup window
+        popupWindow = new JWindow();
 
-        // Custom popup.
-        menu = new JPopupMenu() {
+        popupWindow.setType(Window.Type.POPUP);
+        popupWindow.setFocusableWindowState(true);
+        popupWindow.setAutoRequestFocus(true);
+        popupWindow.setAlwaysOnTop(true);
+        popupWindow.setBackground(new Color(0, 0, 0, 0));
+
+        popupWindow.addWindowFocusListener(new WindowAdapter() {
+
+            @Override
+            public void windowLostFocus(WindowEvent event) {
+                hideMenu();
+            }
+        });
+
+        // Menu panel
+        menuPanel = new JPanel();
+
+        menuPanel.setLayout(
+                new BoxLayout(menuPanel, BoxLayout.Y_AXIS)
+        );
+
+        menuPanel.setBackground(MENU_BACKGROUND);
+        menuPanel.setOpaque(false);
+
+        menuPanel.setBorder(
+                new CompoundBorder(
+                        new LineBorder(MENU_BORDER, 1, true),
+                        new EmptyBorder(4, 5, 4, 5)
+                )
+        );
+
+        menuPanel.add(menuItem("Open Dashboard", openDashboard));
+        menuPanel.add(menuItem("History…", history));
+        menuPanel.add(menuItem("Billing cycle…", billing));
+        menuPanel.add(menuItem("Settings…", settings));
+
+        menuPanel.add(createSeparator());
+
+        autostartItem = menuItem(
+                autostartEnabled ? "Autostart: On" : "Autostart: Off",
+                this::toggleAutostart
+        );
+
+        menuPanel.add(autostartItem);
+
+        menuPanel.add(createSeparator());
+
+        menuPanel.add(menuItem("Quit", quit));
+
+        // Rounded background
+        JPanel backgroundPanel = new JPanel(new BorderLayout()) {
+
             @Override
             protected void paintComponent(Graphics graphics) {
+
                 Graphics2D g2 = (Graphics2D) graphics.create();
 
                 g2.setRenderingHint(
@@ -88,81 +161,198 @@ public final class TrayManager implements AutoCloseable {
                 );
 
                 g2.dispose();
+
+                super.paintComponent(graphics);
             }
         };
 
-        menu.setOpaque(false);
+        backgroundPanel.setOpaque(false);
+        backgroundPanel.add(menuPanel, BorderLayout.CENTER);
 
-        menu.setBorder(
-                new CompoundBorder(
-                        new LineBorder(MENU_BORDER, 1, true),
-                        new EmptyBorder(6, 6, 6, 6)
-                )
-        );
+        popupWindow.setContentPane(backgroundPanel);
 
-        menu.setBackground(MENU_BACKGROUND);
-
-        // Menu items.
-        menu.add(menuItem("Open Dashboard", openDashboard));
-        menu.add(menuItem("History…", history));
-        menu.add(menuItem("Billing cycle…", billing));
-        menu.add(menuItem("Settings…", settings));
-
-        menu.add(createSeparator());
-
-        autostartItem = menuItem(
-                autostartEnabled ? "Autostart: On" : "Autostart: Off",
-                this::toggleAutostart
-        );
-
-        menu.add(autostartItem);
-
-        menu.add(createSeparator());
-
-        menu.add(menuItem("Quit", quit));
-
-        // Hide anchor when popup closes.
-        menu.addPopupMenuListener(
-                new javax.swing.event.PopupMenuListener() {
-
-                    @Override
-                    public void popupMenuWillBecomeVisible(
-                            javax.swing.event.PopupMenuEvent event) {
-                    }
-
-                    @Override
-                    public void popupMenuWillBecomeInvisible(
-                            javax.swing.event.PopupMenuEvent event) {
-                        popupAnchor.setVisible(false);
-                    }
-
-                    @Override
-                    public void popupMenuCanceled(
-                            javax.swing.event.PopupMenuEvent event) {
-                        popupAnchor.setVisible(false);
-                    }
-                }
-        );
-
-        // Left click opens dashboard.
-        trayIcon.addActionListener(event -> run(openDashboard));
-
-        // Right click opens custom menu.
+        // Tray mouse events
         trayIcon.addMouseListener(new MouseAdapter() {
 
             @Override
-            public void mousePressed(MouseEvent event) {
-                requestMenu(event);
-            }
-
-            @Override
             public void mouseReleased(MouseEvent event) {
-                requestMenu(event);
+
+                if (event.getButton() == MouseEvent.BUTTON1) {
+
+                    hideMenu();
+                    run(openDashboard);
+
+                } else if (event.getButton() == MouseEvent.BUTTON3
+                        || event.isPopupTrigger()) {
+
+                    requestMenu();
+                }
             }
         });
 
         installTrayIcon();
+
+        // Start native mouse hook
+        startMouseHook();
     }
+
+    // -------------------------------------------------
+    // Native Windows mouse hook
+    // -------------------------------------------------
+
+    private void startMouseHook() throws IOException {
+
+        if (!System.getProperty("os.name")
+                .toLowerCase()
+                .contains("windows")) {
+
+            return;
+        }
+
+        CountDownLatch initialized = new CountDownLatch(1);
+
+        hookThread = new Thread(() -> {
+
+            hookThreadId = Kernel32.INSTANCE.GetCurrentThreadId();
+
+            mouseHookCallback = (nCode, wParam, info) -> {
+
+                if (nCode >= 0 && !closing) {
+
+                    int message = wParam.intValue();
+
+                    if (message == WM_LBUTTONDOWN
+                            || message == WM_RBUTTONDOWN
+                            || message == WM_MBUTTONDOWN
+                            || message == WM_XBUTTONDOWN) {
+
+                        Rectangle bounds = popupBounds;
+
+                        if (bounds != null
+                                && !bounds.contains(
+                                info.pt.x,
+                                info.pt.y
+                        )) {
+
+                            EventQueue.invokeLater(() -> {
+
+                                if (popupWindow.isVisible()) {
+                                    hideMenu();
+                                }
+                            });
+                        }
+                    }
+                }
+
+                return User32.INSTANCE.CallNextHookEx(
+                        mouseHook,
+                        nCode,
+                        wParam,
+                        new LPARAM(
+                                com.sun.jna.Pointer.nativeValue(info.getPointer())
+                        ));
+            };
+
+            mouseHook = User32.INSTANCE.SetWindowsHookEx(
+                    WinUser.WH_MOUSE_LL,
+                    mouseHookCallback,
+                    null,
+                    0
+            );
+
+            initialized.countDown();
+
+            if (mouseHook == null) {
+                System.err.println(
+                        "Unable to install Windows mouse hook: "
+                                + Native.getLastError()
+                );
+                return;
+            }
+
+            WinUser.MSG message = new WinUser.MSG();
+
+            while (!closing) {
+
+                int result = User32.INSTANCE.GetMessage(
+                        message,
+                        null,
+                        0,
+                        0
+                );
+
+                if (result <= 0) {
+                    break;
+                }
+
+                User32.INSTANCE.TranslateMessage(message);
+                User32.INSTANCE.DispatchMessage(message);
+            }
+
+            if (mouseHook != null) {
+
+                User32.INSTANCE.UnhookWindowsHookEx(mouseHook);
+                mouseHook = null;
+            }
+
+        }, "Tray-Native-Mouse-Hook");
+
+        hookThread.setDaemon(true);
+        hookThread.start();
+
+        try {
+
+            if (!initialized.await(5, TimeUnit.SECONDS)) {
+                throw new IOException(
+                        "Timed out initializing Windows mouse hook"
+                );
+            }
+
+            if (mouseHook == null) {
+                throw new IOException(
+                        "Unable to initialize Windows mouse hook"
+                );
+            }
+
+        } catch (InterruptedException exception) {
+
+            Thread.currentThread().interrupt();
+
+            throw new IOException(
+                    "Interrupted while initializing mouse hook",
+                    exception
+            );
+        }
+    }
+
+    private void stopMouseHook() {
+
+        if (hookThreadId != 0) {
+
+            User32.INSTANCE.PostThreadMessage(
+                    hookThreadId,
+                    WinUser.WM_QUIT,
+                    new WPARAM(0),
+                    new LPARAM(0)
+            );
+        }
+
+        if (mouseHook != null) {
+
+            User32.INSTANCE.UnhookWindowsHookEx(mouseHook);
+            mouseHook = null;
+        }
+
+        if (hookThread != null) {
+            hookThread.interrupt();
+        }
+
+        popupBounds = null;
+    }
+
+    // -------------------------------------------------
+    // Menu items
+    // -------------------------------------------------
 
     private JMenuItem menuItem(String label, Runnable action) {
 
@@ -171,19 +361,23 @@ public final class TrayManager implements AutoCloseable {
         item.setFont(MENU_FONT);
         item.setForeground(TEXT_COLOR);
         item.setBackground(MENU_BACKGROUND);
-
         item.setOpaque(false);
         item.setEnabled(action != null);
+        item.setAlignmentX(Component.LEFT_ALIGNMENT);
 
         item.setBorder(
-                new EmptyBorder(9, 12, 9, 12)
+                new EmptyBorder(
+                        ITEM_PADDING_VERTICAL,
+                        ITEM_PADDING_HORIZONTAL,
+                        ITEM_PADDING_VERTICAL,
+                        ITEM_PADDING_HORIZONTAL
+                )
         );
 
         item.setCursor(
                 Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
         );
 
-        // Custom hover and disabled text rendering.
         item.setUI(new BasicMenuItemUI() {
 
             @Override
@@ -211,12 +405,10 @@ public final class TrayManager implements AutoCloseable {
                     g2.setColor(HOVER_COLOR);
 
                     g2.fillRoundRect(
-                            3,
-                            1,
+                            3, 1,
                             menuItem.getWidth() - 6,
                             menuItem.getHeight() - 2,
-                            7,
-                            7
+                            7, 7
                     );
 
                     g2.dispose();
@@ -250,7 +442,12 @@ public final class TrayManager implements AutoCloseable {
             }
         });
 
-        item.addActionListener(event -> run(action));
+        item.addActionListener(event -> {
+
+            hideMenu();
+            run(action);
+
+        });
 
         return item;
     }
@@ -277,18 +474,21 @@ public final class TrayManager implements AutoCloseable {
             }
         };
 
-        separator.setPreferredSize(new Dimension(1, 11));
+        separator.setPreferredSize(new Dimension(1, 7));
+        separator.setMaximumSize(
+                new Dimension(Integer.MAX_VALUE, 7)
+        );
+
         separator.setOpaque(false);
 
         return separator;
     }
 
-    private void requestMenu(MouseEvent event) {
+    // -------------------------------------------------
+    // Show / hide popup
+    // -------------------------------------------------
 
-        if (!event.isPopupTrigger()
-                && event.getButton() != MouseEvent.BUTTON3) {
-            return;
-        }
+    private void requestMenu() {
 
         long now = System.currentTimeMillis();
 
@@ -298,33 +498,93 @@ public final class TrayManager implements AutoCloseable {
 
         lastShowRequest = now;
 
-        Point pointer = MouseInfo.getPointerInfo().getLocation();
+        if (popupWindow.isVisible()) {
+            hideMenu();
+        } else {
+            showMenu();
+        }
+    }
 
-        if (menu.isVisible()) {
-            menu.setVisible(false);
+    private void showMenu() {
+
+        if (closing) {
             return;
         }
 
-        showMenu(pointer);
-    }
+        popupWindow.pack();
 
-    private void showMenu(Point pointer) {
+        Dimension size = popupWindow.getSize();
 
-        popupAnchor.setLocation(pointer.x, pointer.y);
-        popupAnchor.setSize(1, 1);
-        popupAnchor.setVisible(true);
+        Point pointer = MouseInfo.getPointerInfo().getLocation();
 
-        menu.show(
-                popupAnchor.getContentPane(),
-                0,
-                0
+        GraphicsConfiguration gc =
+                popupWindow.getGraphicsConfiguration();
+
+        Rectangle screen = gc.getBounds();
+
+        Insets insets =
+                Toolkit.getDefaultToolkit().getScreenInsets(gc);
+
+        Rectangle usable = new Rectangle(
+                screen.x + insets.left,
+                screen.y + insets.top,
+                screen.width - insets.left - insets.right,
+                screen.height - insets.top - insets.bottom
         );
+
+        int x = pointer.x;
+        int y = pointer.y;
+
+        if (x + size.width > usable.x + usable.width) {
+            x = usable.x + usable.width - size.width;
+        }
+
+        if (y + size.height > usable.y + usable.height) {
+            y = pointer.y - size.height;
+        }
+
+        x = Math.max(usable.x, x);
+        y = Math.max(usable.y, y);
+
+        popupWindow.setLocation(x, y);
+
+        // Store actual screen bounds for native hook.
+        popupBounds = new Rectangle(
+                x,
+                y,
+                size.width,
+                size.height
+        );
+
+        popupWindow.setVisible(true);
+        popupWindow.toFront();
+        popupWindow.requestFocus();
     }
+
+    private void hideMenu() {
+
+        if (!EventQueue.isDispatchThread()) {
+            EventQueue.invokeLater(this::hideMenu);
+            return;
+        }
+
+        popupBounds = null;
+
+        if (popupWindow.isVisible()) {
+            popupWindow.setVisible(false);
+        }
+    }
+
+    // -------------------------------------------------
+    // Tray installation
+    // -------------------------------------------------
 
     private void installTrayIcon() throws IOException {
 
         try {
+
             EventQueue.invokeAndWait(() -> {
+
                 try {
                     systemTray.add(trayIcon);
                 } catch (AWTException exception) {
@@ -350,13 +610,21 @@ public final class TrayManager implements AutoCloseable {
         }
     }
 
+    // -------------------------------------------------
+    // Public methods
+    // -------------------------------------------------
+
     public void setTooltip(String text) {
-        EventQueue.invokeLater(() -> trayIcon.setToolTip(text));
+
+        EventQueue.invokeLater(() ->
+                trayIcon.setToolTip(text)
+        );
     }
 
     public void setAutostartEnabled(boolean enabled) {
 
         EventQueue.invokeLater(() -> {
+
             autostartEnabled = enabled;
 
             autostartItem.setText(
@@ -370,12 +638,20 @@ public final class TrayManager implements AutoCloseable {
 
         EventQueue.invokeLater(() -> {
 
-            menu.setVisible(false);
-            popupAnchor.dispose();
+            closing = true;
+
+            hideMenu();
+            stopMouseHook();
+
+            popupWindow.dispose();
 
             systemTray.remove(trayIcon);
         });
     }
+
+    // -------------------------------------------------
+    // Autostart
+    // -------------------------------------------------
 
     private void toggleAutostart() {
 
@@ -408,7 +684,12 @@ public final class TrayManager implements AutoCloseable {
         }
     }
 
+    // -------------------------------------------------
+    // Helpers
+    // -------------------------------------------------
+
     private static void run(Runnable action) {
+
         if (action != null) {
             action.run();
         }
