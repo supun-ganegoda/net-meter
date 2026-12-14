@@ -12,6 +12,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -87,6 +88,45 @@ class DatabaseIntegrationTest {
             CycleRecord cycleRecord = store.findCycle("2026-11").orElseThrow();
             assertEquals(123, cycleRecord.offPeakBytes());
             assertEquals(456, cycleRecord.peakBytes());
+        }
+    }
+
+    @Test
+    void sixteenthMidnightClosesPreviousCycleAndOpensNextCycle() throws Exception {
+        ZoneId zoneId = ZoneId.of("UTC");
+        try (Database database = Database.inMemory();
+             UsageStore store = new UsageStore(database, zoneId)) {
+            store.persist(new SampleTotals(Instant.parse("2026-12-15T23:59:59Z"), 100, 200));
+            store.persist(new SampleTotals(Instant.parse("2026-12-16T00:00:00Z"), 300, 400));
+
+            CycleRecord previous = store.findCycle("2026-11").orElseThrow();
+            assertEquals(100, previous.offPeakBytes());
+            assertEquals(200, previous.peakBytes());
+            assertTrue(previous.closed());
+
+            CycleRecord current = store.findCycle("2026-12").orElseThrow();
+            assertEquals(LocalDate.of(2026, 12, 16), current.startDate());
+            assertEquals(LocalDate.of(2027, 1, 15), current.endDate());
+            assertEquals(300, current.offPeakBytes());
+            assertEquals(400, current.peakBytes());
+            assertFalse(current.closed());
+
+            List<CycleRecord> cycles = store.findAllCycles();
+            assertEquals(2, cycles.size());
+            assertEquals("2026-11", cycles.get(0).key());
+            assertEquals("2026-12", cycles.get(1).key());
+
+            List<DailyRecord> previousDays =
+                    store.findDailyBetween(LocalDate.of(2026, 11, 16), LocalDate.of(2026, 12, 15));
+            assertEquals(1, previousDays.size());
+            assertEquals(LocalDate.of(2026, 12, 15), previousDays.get(0).date());
+            assertEquals(300, previousDays.get(0).totalBytes());
+
+            List<DailyRecord> currentDays =
+                    store.findDailyBetween(LocalDate.of(2026, 12, 16), LocalDate.of(2027, 1, 15));
+            assertEquals(1, currentDays.size());
+            assertEquals(LocalDate.of(2026, 12, 16), currentDays.get(0).date());
+            assertEquals(700, currentDays.get(0).totalBytes());
         }
     }
 }

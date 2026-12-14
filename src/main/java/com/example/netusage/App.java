@@ -6,6 +6,7 @@ import com.example.netusage.core.SampleTotals;
 import com.example.netusage.store.CycleRecord;
 import com.example.netusage.store.DailyRecord;
 import com.example.netusage.store.UsageStore;
+import com.example.netusage.ui.BillingCycleWindow;
 import com.example.netusage.ui.DashboardView;
 import com.example.netusage.ui.HistoryWindow;
 import com.example.netusage.ui.TrayManager;
@@ -23,6 +24,7 @@ import java.sql.SQLException;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
@@ -35,6 +37,7 @@ public class App extends Application {
     private volatile NetworkSampler sampler;
     private volatile DashboardView dashboard;
     private volatile HistoryWindow historyWindow;
+    private volatile BillingCycleWindow billingWindow;
     private volatile TrayManager tray;
     private volatile SingleInstance singleInstance;
     private volatile Stage window;
@@ -136,14 +139,20 @@ public class App extends Application {
                 ioExecutor,
                 exception -> System.err.println("Failed to load history: " + exception.getMessage())
         );
+        billingWindow = new BillingCycleWindow(
+                stage,
+                this::loadBillingCycle,
+                ioExecutor,
+                exception -> System.err.println("Failed to load billing cycle: " + exception.getMessage())
+        );
 
-        view.setActions(this::requestShowHistory, null, null, Platform::exit);
+        view.setActions(this::requestShowHistory, this::requestShowBilling, null, Platform::exit);
         dashboard = view;
 
         Scene scene = new Scene(view, 380, 560);
         scene.getStylesheets().add(getClass().getResource("/styles/app.css").toExternalForm());
 
-        stage.setTitle("Network Usage Widget");
+        stage.setTitle("Net meter");
         stage.setScene(scene);
         stage.setResizable(true);
         stage.setMinWidth(440);
@@ -165,7 +174,7 @@ public class App extends Application {
                     autostartEnabled,
                     this::requestShowDashboard,
                     this::requestShowHistory,
-                    null,
+                    this::requestShowBilling,
                     null,
                     Platform::exit
             );
@@ -205,6 +214,9 @@ public class App extends Application {
         }
         if (historyWindow != null) {
             historyWindow.hide();
+        }
+        if (billingWindow != null) {
+            billingWindow.hide();
         }
         if (sampler != null) {
             sampler.stop();
@@ -292,11 +304,53 @@ public class App extends Application {
         });
     }
 
+    private void requestShowBilling() {
+        Platform.runLater(() -> {
+            BillingCycleWindow currentBilling = billingWindow;
+            if (currentBilling == null) {
+                return;
+            }
+            currentBilling.showAndRefresh();
+            System.out.println("billing cycle window shown");
+        });
+    }
+
     private List<DailyRecord> loadDailyHistory() {
         try {
             return usageStore.findAllDaily();
         } catch (SQLException exception) {
             throw new RuntimeException("Unable to read daily history", exception);
+        }
+    }
+
+    private BillingCycleWindow.Snapshot loadBillingCycle() {
+        try {
+            CycleCalculator.Cycle cycle = CycleCalculator.cycleFor(LocalDate.now());
+            List<DailyRecord> dailyRecords =
+                    usageStore.findDailyBetween(cycle.startDate(), cycle.endDate());
+            List<CycleRecord> cycles = usageStore.findAllCycles();
+            CycleRecord current = cycles.stream()
+                    .filter(record -> record.key().equals(cycle.key()))
+                    .findFirst()
+                    .orElse(null);
+
+            List<CycleRecord> allCycles = new ArrayList<>(cycles);
+            if (current == null) {
+                long offPeakBytes = dailyRecords.stream().mapToLong(DailyRecord::offPeakBytes).sum();
+                long peakBytes = dailyRecords.stream().mapToLong(DailyRecord::peakBytes).sum();
+                current = new CycleRecord(
+                        cycle.key(),
+                        cycle.startDate(),
+                        cycle.endDate(),
+                        offPeakBytes,
+                        peakBytes,
+                        false
+                );
+                allCycles.add(current);
+            }
+            return new BillingCycleWindow.Snapshot(cycle, current, dailyRecords, allCycles);
+        } catch (SQLException exception) {
+            throw new RuntimeException("Unable to read billing cycle", exception);
         }
     }
 

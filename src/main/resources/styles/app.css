@@ -233,3 +233,59 @@
     -fx-font-size: 12px;
     -fx-text-fill: #687a91;
 }
+
+.cycles-table {
+    -fx-background-color: rgba(255, 255, 255, 0.96);
+    -fx-background-radius: 14;
+    -fx-border-radius: 14;
+    -fx-border-color: rgba(186, 205, 229, 0.62);
+    -fx-border-width: 1;
+    -fx-padding: 1;
+}
+
+.cycles-table .column-header-background {
+    -fx-background-color: #edf4fc;
+    -fx-background-radius: 13 13 0 0;
+}
+
+.cycles-table .column-header,
+.cycles-table .filler {
+    -fx-background-color: transparent;
+    -fx-size: 38;
+}
+
+.cycles-table .column-header .label {
+    -fx-font-size: 11px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #415673;
+    -fx-alignment: center-left;
+}
+
+.cycles-table .table-row-cell {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent transparent rgba(215, 226, 240, 0.8) transparent;
+    -fx-cell-size: 34;
+}
+
+.cycles-table .table-row-cell:hover {
+    -fx-background-color: #f4f8fd;
+}
+
+.cycles-table .table-row-cell:selected {
+    -fx-background-color: #dfeafb;
+}
+
+.cycles-table .table-cell {
+    -fx-font-size: 12px;
+    -fx-text-fill: #253a57;
+    -fx-padding: 0 10;
+}
+
+.cycles-table .table-row-cell:selected .table-cell {
+    -fx-text-fill: #17345f;
+}
+
+.cycles-table .placeholder .label {
+    -fx-font-size: 12px;
+    -fx-text-fill: #687a91;
+}
