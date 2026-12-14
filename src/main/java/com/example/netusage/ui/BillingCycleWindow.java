@@ -3,6 +3,7 @@ package com.example.netusage.ui;
 import com.example.netusage.store.CycleRecord;
 import com.example.netusage.store.DailyRecord;
 import com.example.netusage.util.CycleCalculator.Cycle;
+import com.example.netusage.util.AppIcons;
 import com.example.netusage.util.Format;
 import javafx.application.Platform;
 import javafx.beans.property.ReadOnlyStringWrapper;
@@ -74,6 +75,7 @@ public final class BillingCycleWindow {
         this.errorHandler = Objects.requireNonNull(errorHandler, "errorHandler");
 
         stage = new Stage();
+        stage.getIcons().add(AppIcons.mainIcon());
         stage.setTitle("Billing cycle");
         stage.initOwner(owner);
         stage.initModality(Modality.NONE);

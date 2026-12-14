@@ -1,6 +1,7 @@
 package com.example.netusage.ui;
 
 import com.example.netusage.store.DailyRecord;
+import com.example.netusage.util.AppIcons;
 import com.example.netusage.util.Format;
 import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.beans.property.ReadOnlyStringWrapper;
@@ -60,6 +61,7 @@ public final class HistoryWindow {
         this.errorHandler = Objects.requireNonNull(errorHandler, "errorHandler");
 
         stage = new Stage();
+        stage.getIcons().add(AppIcons.mainIcon());
         stage.setTitle("History");
         stage.initOwner(owner);
         stage.initModality(Modality.NONE);

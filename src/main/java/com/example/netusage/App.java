@@ -14,6 +14,7 @@ import com.example.netusage.util.AppData;
 import com.example.netusage.util.Autostart;
 import com.example.netusage.util.CycleCalculator;
 import com.example.netusage.util.Format;
+import com.example.netusage.util.AppIcons;
 import com.example.netusage.util.SingleInstance;
 import javafx.application.Application;
 import javafx.application.Platform;
@@ -150,8 +151,9 @@ public class App extends Application {
         dashboard = view;
 
         Scene scene = new Scene(view, 380, 560);
-        scene.getStylesheets().add(getClass().getResource("/styles/app.css").toExternalForm());
+        scene.getStylesheets().add(App.class.getResource("/styles/app.css").toExternalForm());
 
+        stage.getIcons().add(AppIcons.mainIcon());
         stage.setTitle("Net meter");
         stage.setScene(scene);
         stage.setResizable(true);

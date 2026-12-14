@@ -418,17 +418,17 @@ public final class TrayManager implements AutoCloseable {
 
         try (InputStream stream =
                      TrayManager.class.getResourceAsStream(
-                             "/icons/tray.png"
+                             "/icons/main-icon.png"
                      )) {
 
             if (stream == null) {
-                throw new IOException("Missing tray icon resource");
+                throw new IOException("Missing app icon resource");
             }
 
             Image image = ImageIO.read(stream);
 
             if (image == null) {
-                throw new IOException("Unable to decode tray icon resource");
+                throw new IOException("Unable to decode app icon resource");
             }
 
             return image;
