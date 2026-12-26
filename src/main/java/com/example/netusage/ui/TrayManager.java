@@ -21,6 +21,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
 public final class TrayManager implements AutoCloseable {
 
@@ -50,6 +51,7 @@ public final class TrayManager implements AutoCloseable {
 
     private volatile boolean autostartEnabled;
     private volatile boolean closing;
+    private volatile Consumer<Boolean> autostartChangedListener;
 
     // Native Windows mouse hook
     private volatile WinUser.HHOOK mouseHook;
@@ -621,6 +623,10 @@ public final class TrayManager implements AutoCloseable {
         );
     }
 
+    public void setAutostartChangedListener(Consumer<Boolean> listener) {
+        autostartChangedListener = listener;
+    }
+
     public void setAutostartEnabled(boolean enabled) {
 
         EventQueue.invokeLater(() -> {
@@ -670,6 +676,11 @@ public final class TrayManager implements AutoCloseable {
             System.out.println(
                     next ? "autostart enabled" : "autostart disabled"
             );
+
+            Consumer<Boolean> listener = autostartChangedListener;
+            if (listener != null) {
+                listener.accept(next);
+            }
 
         } catch (IOException | InterruptedException exception) {
 

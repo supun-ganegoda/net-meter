@@ -19,9 +19,14 @@ public final class Meter extends Region {
     private static final Color VALUE = Color.web("#15243b");
     private static final Color CAPTION = Color.web("#73839a");
 
+    private static final Color TRACK_DARK = Color.web("#2b3a52");
+    private static final Color VALUE_DARK = Color.web("#e8eef7");
+    private static final Color CAPTION_DARK = Color.web("#9db0c8");
+
     private final Canvas canvas = new Canvas();
     private long usedBytes;
     private long limitBytes;
+    private boolean dark;
 
     public Meter() {
         getChildren().add(canvas);
@@ -33,6 +38,11 @@ public final class Meter extends Region {
     public void setUsage(long usedBytes, long limitBytes) {
         this.usedBytes = Math.max(0, usedBytes);
         this.limitBytes = Math.max(0, limitBytes);
+        draw();
+    }
+
+    public void setDark(boolean dark) {
+        this.dark = dark;
         draw();
     }
 
@@ -62,7 +72,7 @@ public final class Meter extends Region {
 
         graphics.setLineCap(StrokeLineCap.ROUND);
         graphics.setLineWidth(lineWidth);
-        graphics.setStroke(TRACK);
+        graphics.setStroke(dark ? TRACK_DARK : TRACK);
         graphics.strokeArc(x, y, arcSize, arcSize, 225, -270, ArcType.OPEN);
 
         double ratio = limitBytes > 0 ? Math.min(1.0, (double) usedBytes / limitBytes) : 0;
@@ -76,11 +86,11 @@ public final class Meter extends Region {
         graphics.setTextAlign(TextAlignment.CENTER);
         graphics.setTextBaseline(VPos.CENTER);
 
-        graphics.setFill(VALUE);
+        graphics.setFill(dark ? VALUE_DARK : VALUE);
         graphics.setFont(Font.font("Segoe UI", FontWeight.BOLD, size * 0.155));
         graphics.fillText(Format.decimalGigabytes(remainingBytes), width / 2, height / 2 - size * 0.035);
 
-        graphics.setFill(CAPTION);
+        graphics.setFill(dark ? CAPTION_DARK : CAPTION);
         graphics.setFont(Font.font("Segoe UI", FontWeight.NORMAL, Math.max(9, size * 0.075)));
         graphics.fillText("GB left", width / 2, height / 2 + size * 0.14);
     }

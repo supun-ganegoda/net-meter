@@ -40,6 +40,7 @@ public final class HistoryWindow {
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.ENGLISH);
 
     private final Stage stage;
+    private final VBox root;
     private final ObservableList<DailyRecord> items = FXCollections.observableArrayList();
     private final FilteredList<DailyRecord> filteredItems = new FilteredList<>(items);
     private final DatePicker fromDate = new DatePicker();
@@ -75,6 +76,9 @@ public final class HistoryWindow {
         Label subtitle = new Label("Off-peak and peak usage by day");
         subtitle.getStyleClass().add("window-subtitle");
         VBox heading = new VBox(3, title, subtitle);
+
+        fromDate.setOnShowing(event -> javafx.application.Platform.runLater(this::applyDatePopupThemes));
+        toDate.setOnShowing(event -> javafx.application.Platform.runLater(this::applyDatePopupThemes));
 
         fromDate.valueProperty().addListener((observable, oldValue, newValue) -> applyFilter());
         toDate.valueProperty().addListener((observable, oldValue, newValue) -> applyFilter());
@@ -117,7 +121,7 @@ public final class HistoryWindow {
         rangeError.setVisible(false);
         rangeError.setManaged(false);
 
-        VBox root = new VBox(12, heading, filters, rangeError, table);
+        root = new VBox(12, heading, filters, rangeError, table);
         root.getStyleClass().add("window-root");
         root.setPadding(new Insets(16));
         VBox.setVgrow(table, Priority.ALWAYS);
@@ -141,6 +145,19 @@ public final class HistoryWindow {
 
     public void hide() {
         stage.hide();
+    }
+
+    private boolean dark;
+
+    public void setThemeDark(boolean dark) {
+        this.dark = dark;
+        Theme.applyDark(root, dark);
+        applyDatePopupThemes();
+    }
+
+    private void applyDatePopupThemes() {
+        Theme.applyDarkToPopups(dark);
+        Theme.applyDarkToPopupsDelayed(dark);
     }
 
     private TableView<DailyRecord> buildTable() {

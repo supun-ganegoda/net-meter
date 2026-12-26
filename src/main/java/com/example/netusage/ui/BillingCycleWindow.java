@@ -51,6 +51,8 @@ public final class BillingCycleWindow {
     }
 
     private final Stage stage;
+    private final VBox root;
+    private final Label subtitleLabel = new Label("16th 00:00 → 15th 23:59:59 local time");
     private final ObservableList<CycleRecord> items = FXCollections.observableArrayList();
     private final CycleChart chart = new CycleChart();
     private final Label cycleLabel = new Label("Current cycle");
@@ -84,9 +86,8 @@ public final class BillingCycleWindow {
 
         Label title = new Label("Billing cycle");
         title.getStyleClass().add("window-title");
-        Label subtitle = new Label("16th 00:00 → 15th 23:59:59 local time");
-        subtitle.getStyleClass().add("window-subtitle");
-        VBox heading = new VBox(3, title, subtitle);
+        subtitleLabel.getStyleClass().add("window-subtitle");
+        VBox heading = new VBox(3, title, subtitleLabel);
 
         cycleLabel.getStyleClass().add("section-title");
         cycleRangeLabel.getStyleClass().add("meter-caption");
@@ -140,7 +141,7 @@ public final class BillingCycleWindow {
         HBox toolbar = new HBox(8, refreshButton, statusLabel);
         toolbar.setAlignment(Pos.CENTER_LEFT);
 
-        VBox root = new VBox(
+        root = new VBox(
                 12,
                 heading,
                 toolbar,
@@ -174,6 +175,30 @@ public final class BillingCycleWindow {
 
     public void hide() {
         stage.hide();
+    }
+
+    public void setCycleStartDay(int cycleStartDay) {
+        String start = ordinal(cycleStartDay);
+        String end = cycleStartDay <= 1 ? "last day" : ordinal(cycleStartDay - 1);
+        subtitleLabel.setText(start + " 00:00 → " + end + " 23:59:59 local time");
+    }
+
+    private static String ordinal(int day) {
+        String suffix = switch (day % 100) {
+            case 11, 12, 13 -> "th";
+            default -> switch (day % 10) {
+                case 1 -> "st";
+                case 2 -> "nd";
+                case 3 -> "rd";
+                default -> "th";
+            };
+        };
+        return day + suffix;
+    }
+
+    public void setThemeDark(boolean dark) {
+        Theme.applyDark(root, dark);
+        chart.setDark(dark);
     }
 
     private TableView<CycleRecord> buildTable() {

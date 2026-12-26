@@ -9,6 +9,7 @@ import com.example.netusage.store.UsageStore;
 import com.example.netusage.ui.BillingCycleWindow;
 import com.example.netusage.ui.DashboardView;
 import com.example.netusage.ui.HistoryWindow;
+import com.example.netusage.ui.Theme;
 import com.example.netusage.ui.TrayManager;
 import com.example.netusage.util.AppData;
 import com.example.netusage.util.Autostart;
@@ -39,6 +40,9 @@ public class App extends Application {
     private volatile DashboardView dashboard;
     private volatile HistoryWindow historyWindow;
     private volatile BillingCycleWindow billingWindow;
+    private volatile boolean systemDark;
+    private volatile boolean systemDarkResolved;
+    private volatile boolean systemDarkPending;
     private volatile TrayManager tray;
     private volatile SingleInstance singleInstance;
     private volatile Stage window;
@@ -194,6 +198,8 @@ public class App extends Application {
             stage.show();
         }
 
+        applyTheme(settings.theme());
+        resolveSystemDarkAsync();
         sampler = new NetworkSampler(
                 Duration.ofSeconds(5),
                 AdapterFilter.defaults(),

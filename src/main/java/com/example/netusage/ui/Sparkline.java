@@ -25,9 +25,14 @@ public final class Sparkline extends Region {
     private static final Color TODAY = Color.web("#2563eb");
     private static final Color BASELINE = Color.web("#edf2f8");
 
+    private static final Color EMPTY_DARK = Color.web("#2a3648");
+    private static final Color LABEL_DARK = Color.web("#8fa1b8");
+    private static final Color BASELINE_DARK = Color.web("#2b3a52");
+
     private final Canvas canvas = new Canvas();
     private List<DailyRecord> records = List.of();
     private LocalDate today = LocalDate.now();
+    private boolean dark;
 
     public Sparkline() {
         getChildren().add(canvas);
@@ -40,6 +45,11 @@ public final class Sparkline extends Region {
     public void update(List<DailyRecord> records, LocalDate today) {
         this.records = List.copyOf(records);
         this.today = today;
+        draw();
+    }
+
+    public void setDark(boolean dark) {
+        this.dark = dark;
         draw();
     }
 
@@ -68,7 +78,7 @@ public final class Sparkline extends Region {
         double chartHeight = height - top - bottom;
         double baseline = height - bottom;
 
-        graphics.setStroke(BASELINE);
+        graphics.setStroke(dark ? BASELINE_DARK : BASELINE);
         graphics.setLineWidth(1);
         graphics.strokeLine(left, baseline, width - right, baseline);
 
@@ -110,13 +120,13 @@ public final class Sparkline extends Region {
                 graphics.fillRoundRect(x, baseline - peakHeight - offPeakHeight, barWidth, offPeakHeight, 6, 6);
             }
             if (totalBytes == 0) {
-                graphics.setFill(EMPTY);
+                graphics.setFill(dark ? EMPTY_DARK : EMPTY);
                 graphics.fillRoundRect(x, baseline - 3, barWidth, 3, 3, 3);
             }
 
             graphics.setTextAlign(TextAlignment.CENTER);
             graphics.setTextBaseline(VPos.TOP);
-            graphics.setFill(date.equals(today) ? TODAY : LABEL);
+            graphics.setFill(date.equals(today) ? TODAY : (dark ? LABEL_DARK : LABEL));
             graphics.setFont(Font.font(
                     "Segoe UI",
                     date.equals(today) ? FontWeight.BOLD : FontWeight.NORMAL,

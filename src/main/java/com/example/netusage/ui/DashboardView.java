@@ -29,7 +29,7 @@ import java.util.Objects;
 public final class DashboardView extends VBox {
     private static final DateTimeFormatter CLOCK_FORMAT =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.ENGLISH);
-    private static final long PLAN_LIMIT_BYTES = 85_000_000_000L;
+    private static final long DEFAULT_PLAN_LIMIT_BYTES = 85_000_000_000L;
 
     private final Label clockLabel = new Label();
     private final Label statusLabel = new Label("Tracking");
@@ -38,7 +38,8 @@ public final class DashboardView extends VBox {
     private final Label offPeakValue = new Label("0.00 GB");
     private final Label totalValue = new Label("0.00 GB");
     private final Meter meter = new Meter();
-    private final Label meterPlanLabel = new Label(Format.gigabytes(PLAN_LIMIT_BYTES) + " plan");
+    private final Label meterPlanLabel = new Label(Format.gigabytes(DEFAULT_PLAN_LIMIT_BYTES) + " plan");
+    private long planLimitBytes = DEFAULT_PLAN_LIMIT_BYTES;
     private final Label meterUsedLabel = new Label("0.00 GB used");
     private final Sparkline sparkline = new Sparkline();
     private final Button historyButton = new Button("History…");
@@ -94,6 +95,22 @@ public final class DashboardView extends VBox {
         this.peakBytes = Math.max(0, peakBytes);
         this.cycleUsedBytes = Math.max(0, cycleUsedBytes);
         refresh();
+    }
+
+    public void setPackageSizeBytes(long bytes) {
+        planLimitBytes = Math.max(1_000_000_000L, bytes);
+        meterPlanLabel.setText(Format.gigabytes(planLimitBytes) + " plan");
+        refresh();
+    }
+
+    public long packageSizeBytes() {
+        return planLimitBytes;
+    }
+
+    public void setThemeDark(boolean dark) {
+        Theme.applyDark(this, dark);
+        meter.setDark(dark);
+        sparkline.setDark(dark);
     }
 
     public void setTracking(boolean tracking) {
@@ -231,7 +248,7 @@ public final class DashboardView extends VBox {
         long totalBytes = Math.addExact(offPeakBytes, peakBytes);
         totalValue.setText(Format.gigabytes(totalBytes));
 
-        meter.setUsage(cycleUsedBytes, PLAN_LIMIT_BYTES);
+        meter.setUsage(cycleUsedBytes, planLimitBytes);
         meterUsedLabel.setText(Format.gigabytes(cycleUsedBytes) + " used");
 
         List<DailyRecord> window = weekInWindow();
