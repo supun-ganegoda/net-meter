@@ -59,34 +59,24 @@ public final class Theme {
         }
     }
 
-    public static void applyDarkToPopupsDelayed(boolean dark) {
-        javafx.animation.PauseTransition delay = new javafx.animation.PauseTransition(javafx.util.Duration.millis(300));
-        delay.setOnFinished(event -> applyDarkToPopups(dark));
-        delay.play();
-    }
-
     public static void applyDarkToPopups(boolean dark) {
         for (Window window : Window.getWindows()) {
-            if (window.getScene() == null) {
+            if (window.getScene() == null || window.getScene().getRoot() == null) {
                 continue;
             }
-            Parent root = window.getScene().getRoot();
-            if (root == null) {
-                continue;
-            }
-            applyDarkToPopupNode(root, ".combo-box-popup", dark);
-            applyDarkToPopupNode(root, ".date-picker-popup", dark);
+            applyDarkToPopupTree(window.getScene().getRoot(), dark);
         }
     }
 
-    private static void applyDarkToPopupNode(Parent root, String selector, boolean dark) {
-        String className = selector.substring(1);
-        if (root.getStyleClass().contains(className)) {
-            applyDark(root, dark);
-        }
-        Node node = root.lookup(selector);
-        if (node != null) {
+    private static void applyDarkToPopupTree(Node node, boolean dark) {
+        if (node.getStyleClass().contains("combo-box-popup")
+                || node.getStyleClass().contains("date-picker-popup")) {
             applyDark(node, dark);
+        }
+        if (node instanceof Parent parent) {
+            for (Node child : parent.getChildrenUnmodifiable()) {
+                applyDarkToPopupTree(child, dark);
+            }
         }
     }
 

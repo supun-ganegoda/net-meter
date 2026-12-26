@@ -304,6 +304,14 @@
     -fx-text-fill: #253a57;
 }
 
+.exclusions-list .list-cell {
+    -fx-font-size: 12px;
+}
+
+.window-root .card {
+    -fx-padding: 12 16;
+}
+
 .dashboard.theme-dark {
     -fx-background-color: linear-gradient(to bottom right, #0d1526, #16233c);
 }
@@ -480,21 +488,6 @@
 
 .theme-dark .combo-box .arrow {
     -fx-background-color: #9db0c8;
-}
-
-.theme-dark .combo-box-popup .list-view {
-    -fx-background-color: #16213a;
-    -fx-border-color: rgba(71, 91, 130, 0.9);
-}
-
-.theme-dark .combo-box-popup .list-cell {
-    -fx-text-fill: #dbe7f8;
-    -fx-background-color: transparent;
-}
-
-.theme-dark .combo-box-popup .list-cell:hover,
-.theme-dark .combo-box-popup .list-cell:selected {
-    -fx-background-color: #2c4470;
 }
 
 .text-field,
@@ -675,32 +668,6 @@
     -fx-background-color: #9db0c8;
 }
 
-.theme-dark .combo-box-popup .list-view {
-    -fx-background-radius: 10;
-    -fx-border-radius: 10;
-    -fx-background-color: #16213a;
-    -fx-border-color: rgba(71, 91, 130, 0.9);
-    -fx-padding: 4;
-}
-
-.theme-dark .date-picker-popup > .month-calendar {
-    -fx-background-color: #16213a;
-    -fx-border-color: rgba(71, 91, 130, 0.9);
-}
-
-.theme-dark .date-picker-popup .day-cell {
-    -fx-text-fill: #dbe7f8;
-}
-
-.theme-dark .date-picker-popup .day-cell:hover {
-    -fx-background-color: #2a3d66;
-}
-
-.theme-dark .date-picker-popup .selected-day {
-    -fx-background-color: #2563eb;
-    -fx-text-fill: #ffffff;
-}
-
 .combo-box-base .list-cell {
     -fx-text-fill: #1a2b45;
     -fx-background-color: transparent;
@@ -728,10 +695,6 @@
     -fx-text-fill: #e8eef7;
 }
 
-.theme-dark .combo-box-popup .list-view .list-cell {
-    -fx-text-fill: #e8eef7;
-}
-
 .combo-box-popup .list-view .list-cell {
     -fx-text-fill: #253a57;
 }
@@ -739,6 +702,8 @@
 .theme-dark.combo-box-popup .list-view {
     -fx-background-color: #16213a;
     -fx-border-color: rgba(71, 91, 130, 0.9);
+    -fx-background-radius: 10;
+    -fx-border-radius: 10;
 }
 
 .theme-dark.combo-box-popup .list-view .list-cell {
@@ -771,4 +736,16 @@
 .theme-dark.date-picker-popup .selected-day {
     -fx-background-color: #2563eb;
     -fx-text-fill: #ffffff;
+}
+
+.theme-dark.combo-box-popup .list-cell {
+    -fx-text-fill: #e8eef7;
+}
+
+.theme-dark.combo-box-popup .list-view .list-cell {
+    -fx-text-fill: #e8eef7;
+}
+
+.combo-box-popup.theme-dark .list-cell {
+    -fx-text-fill: #e8eef7;
 }
