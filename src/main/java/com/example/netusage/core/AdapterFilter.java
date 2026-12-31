@@ -45,6 +45,10 @@ public final class AdapterFilter {
         return new AdapterFilter(DEFAULT_EXCLUSIONS);
     }
 
+    public static List<String> defaultExclusions() {
+        return DEFAULT_EXCLUSIONS;
+    }
+
     public boolean isIncluded(String adapterName, String description) {
         String name = adapterName == null ? "" : adapterName;
         String adapterDescription = description == null ? "" : description;
