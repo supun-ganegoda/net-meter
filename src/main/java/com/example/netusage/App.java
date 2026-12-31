@@ -1,14 +1,18 @@
 package com.example.netusage;
 
+import com.example.netusage.core.AdapterDiscovery;
 import com.example.netusage.core.AdapterFilter;
 import com.example.netusage.core.NetworkSampler;
 import com.example.netusage.core.SampleTotals;
+import com.example.netusage.store.AppSettings;
 import com.example.netusage.store.CycleRecord;
 import com.example.netusage.store.DailyRecord;
+import com.example.netusage.store.SettingsStore;
 import com.example.netusage.store.UsageStore;
 import com.example.netusage.ui.BillingCycleWindow;
 import com.example.netusage.ui.DashboardView;
 import com.example.netusage.ui.HistoryWindow;
+import com.example.netusage.ui.SettingsWindow;
 import com.example.netusage.ui.Theme;
 import com.example.netusage.ui.TrayManager;
 import com.example.netusage.util.AppData;
@@ -22,6 +26,7 @@ import javafx.application.Platform;
 import javafx.scene.Scene;
 import javafx.stage.Stage;
 
+import java.io.IOException;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.time.LocalDate;
@@ -29,10 +34,12 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.nio.file.Path;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.regex.PatternSyntaxException;
 
 public class App extends Application {
     private volatile UsageStore usageStore;
@@ -40,6 +47,8 @@ public class App extends Application {
     private volatile DashboardView dashboard;
     private volatile HistoryWindow historyWindow;
     private volatile BillingCycleWindow billingWindow;
+    private volatile SettingsWindow settingsWindow;
+    private volatile AppSettings settings;
     private volatile boolean systemDark;
     private volatile boolean systemDarkResolved;
     private volatile boolean systemDarkPending;
@@ -78,7 +87,35 @@ public class App extends Application {
         trayOnly = getParameters().getRaw().contains("--tray");
         autostartEnabled = Autostart.isEnabled();
 
+        SettingsStore settingsStore = new SettingsStore();
+        AppSettings loadedSettings;
+        try {
+            loadedSettings = settingsStore.load(AppData.directory());
+        } catch (Exception exception) {
+            System.err.println("Failed to load settings: " + exception.getMessage());
+            loadedSettings = AppSettings.defaults();
+        }
+        settings = loadedSettings;
+        String detectedInstallPath = detectInstallPath();
+        boolean settingsChanged = false;
+        if (settings.installPath() == null && detectedInstallPath != null) {
+            settings = settings.withInstallPath(detectedInstallPath);
+            settingsChanged = true;
+        }
+        if (settings.autostart() != autostartEnabled) {
+            settings = settings.withAutostart(autostartEnabled);
+            settingsChanged = true;
+        }
+        if (settingsChanged) {
+            try {
+                settingsStore.save(AppData.directory(), settings);
+            } catch (Exception exception) {
+                System.err.println("Failed to save settings: " + exception.getMessage());
+            }
+        }
+
         usageStore = UsageStore.open(AppData.directory());
+        usageStore.setCycleStartDaySupplier(this::currentCycleStartDay);
         rebootedSinceLastRun = usageStore.detectRebootSinceLastRun();
 
         dashboardDate = LocalDate.now();
@@ -96,7 +133,7 @@ public class App extends Application {
         initialPeakBytes = persistedToday == null ? 0 : persistedToday.peakBytes();
         initialWeekRecords = usageStore.findDailyBetween(dashboardDate.minusDays(6), dashboardDate);
 
-        String cycleKey = CycleCalculator.cycleFor(dashboardDate).key();
+        String cycleKey = CycleCalculator.cycleFor(dashboardDate, currentCycleStartDay()).key();
         CycleRecord persistedCycle = usageStore.findCycle(cycleKey).orElse(null);
         initialCycleUsedBytes = persistedCycle == null ? 0 : persistedCycle.totalBytes();
         if (persistedCycle != null) {
@@ -138,6 +175,7 @@ public class App extends Application {
                 initialCycleUsedBytes,
                 initialWeekRecords
         );
+        view.setPackageSizeBytes(settings.packageSizeBytes());
         historyWindow = new HistoryWindow(
                 stage,
                 this::loadDailyHistory,
@@ -150,8 +188,18 @@ public class App extends Application {
                 ioExecutor,
                 exception -> System.err.println("Failed to load billing cycle: " + exception.getMessage())
         );
+        billingWindow.setCycleStartDay(settings.cycleStartDay());
+        settingsWindow = new SettingsWindow(
+                stage,
+                settings,
+                this::loadAdapters,
+                ioExecutor,
+                this::applySettings,
+                this::resetAllData,
+                exception -> System.err.println("Failed to apply settings: " + exception.getMessage())
+        );
 
-        view.setActions(this::requestShowHistory, this::requestShowBilling, null, Platform::exit);
+        view.setActions(this::requestShowHistory, this::requestShowBilling, this::requestShowSettings, Platform::exit);
         dashboard = view;
 
         Scene scene = new Scene(view, 380, 560);
@@ -165,7 +213,20 @@ public class App extends Application {
         stage.setMinHeight(520);
         stage.setMaxWidth(480);
         stage.setMaxHeight(720);
+        stage.setAlwaysOnTop(settings.alwaysOnTop());
+        if (settings.windowX() != null && settings.windowY() != null) {
+            stage.setX(settings.windowX());
+            stage.setY(settings.windowY());
+        }
+        if (settings.windowWidth() != null) {
+            stage.setWidth(settings.windowWidth());
+        }
+        if (settings.windowHeight() != null) {
+            stage.setHeight(settings.windowHeight());
+        }
         stage.setOnCloseRequest(event -> {
+            captureWindowBounds();
+            persistSettingsSync();
             if (trayInstalled) {
                 event.consume();
                 stage.hide();
@@ -181,9 +242,10 @@ public class App extends Application {
                     this::requestShowDashboard,
                     this::requestShowHistory,
                     this::requestShowBilling,
-                    null,
+                    this::requestShowSettings,
                     Platform::exit
             );
+            tray.setAutostartChangedListener(this::onTrayAutostartChanged);
             trayInstalled = true;
             updateTrayTooltip(initialOffPeakBytes, initialPeakBytes);
             System.out.println("tray icon installed");
@@ -200,9 +262,17 @@ public class App extends Application {
 
         applyTheme(settings.theme());
         resolveSystemDarkAsync();
+
+        AdapterFilter initialFilter;
+        try {
+            initialFilter = new AdapterFilter(settings.adapterExclusions());
+        } catch (PatternSyntaxException exception) {
+            System.err.println("Invalid adapter exclude regex in settings: " + exception.getMessage());
+            initialFilter = AdapterFilter.defaults();
+        }
         sampler = new NetworkSampler(
-                Duration.ofSeconds(5),
-                AdapterFilter.defaults(),
+                Duration.ofSeconds(settings.sampleIntervalSeconds()),
+                initialFilter,
                 sample -> {
                     usageStore.recordSample(sample);
                     updateDashboard(sample);
@@ -226,6 +296,11 @@ public class App extends Application {
         if (billingWindow != null) {
             billingWindow.hide();
         }
+        if (settingsWindow != null) {
+            settingsWindow.hide();
+        }
+        captureWindowBounds();
+        persistSettingsSync();
         if (sampler != null) {
             sampler.stop();
         }
@@ -254,7 +329,7 @@ public class App extends Application {
 
     private void updateDashboard(SampleTotals sample) {
         LocalDate sampleDate = sample.sampledAt().atZone(ZoneId.systemDefault()).toLocalDate();
-        String cycleKey = CycleCalculator.cycleFor(sampleDate).key();
+        String cycleKey = CycleCalculator.cycleFor(sampleDate, currentCycleStartDay()).key();
         long offPeak;
         long peak;
         long cycleUsed;
@@ -323,6 +398,262 @@ public class App extends Application {
         });
     }
 
+    private List<AdapterDiscovery.AdapterInfo> loadAdapters() {
+        try {
+            return AdapterDiscovery.load();
+        } catch (IOException exception) {
+            throw new RuntimeException("Unable to load network adapters", exception);
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new RuntimeException("Unable to load network adapters", exception);
+        }
+    }
+
+    private int currentCycleStartDay() {
+        AppSettings current = settings;
+        return current == null ? CycleCalculator.DEFAULT_CYCLE_START_DAY : current.cycleStartDay();
+    }
+
+    private void requestShowSettings() {
+        Platform.runLater(() -> {
+            SettingsWindow currentSettings = settingsWindow;
+            AppSettings current = settings;
+            if (currentSettings == null || current == null) {
+                return;
+            }
+            currentSettings.showAndRefresh(current);
+            System.out.println("settings window shown");
+        });
+    }
+
+    private void onTrayAutostartChanged(boolean enabled) {
+        autostartEnabled = enabled;
+        AppSettings current = settings;
+        if (current != null) {
+            settings = current.withAutostart(enabled);
+            persistSettingsAsync();
+        }
+        Platform.runLater(() -> {
+            SettingsWindow currentSettings = settingsWindow;
+            if (currentSettings != null) {
+                currentSettings.setAutostartEnabled(enabled);
+            }
+        });
+    }
+
+    private void applySettings(AppSettings newSettings) {
+        AppSettings previous = settings;
+        AppSettings applied = AppSettings.copyOf(newSettings);
+        if (previous != null) {
+            applied = applied.withWindow(previous.windowX(), previous.windowY(), previous.windowWidth(), previous.windowHeight());
+            if (applied.installPath() == null && previous.installPath() != null) {
+                applied = applied.withInstallPath(previous.installPath());
+            }
+        }
+        settings = applied;
+
+        NetworkSampler currentSampler = sampler;
+        if (currentSampler != null) {
+            currentSampler.setInterval(Duration.ofSeconds(applied.sampleIntervalSeconds()));
+            try {
+                currentSampler.setAdapterFilter(new AdapterFilter(applied.adapterExclusions()));
+            } catch (PatternSyntaxException exception) {
+                System.err.println("Invalid adapter exclude regex: " + exception.getMessage());
+            }
+        }
+
+        Stage stage = window;
+        if (stage != null) {
+            stage.setAlwaysOnTop(applied.alwaysOnTop());
+        }
+
+        DashboardView currentDashboard = dashboard;
+        if (currentDashboard != null) {
+            currentDashboard.setPackageSizeBytes(applied.packageSizeBytes());
+        }
+        BillingCycleWindow currentBilling = billingWindow;
+        if (currentBilling != null) {
+            currentBilling.setCycleStartDay(applied.cycleStartDay());
+        }
+
+        applyTheme(applied.theme());
+        if (applied.theme() == AppSettings.ThemeMode.SYSTEM) {
+            resolveSystemDarkAsync();
+        }
+
+        if (applied.autostart() != autostartEnabled) {
+            boolean desired = applied.autostart();
+            ExecutorService executor = ioExecutor;
+            if (executor != null) {
+                executor.execute(() -> {
+                    try {
+                        Autostart.setEnabled(desired);
+                        Platform.runLater(() -> {
+                            autostartEnabled = desired;
+                            TrayManager currentTray = tray;
+                            if (currentTray != null) {
+                                currentTray.setAutostartEnabled(desired);
+                            }
+                        });
+                    } catch (Exception exception) {
+                        System.err.println("Failed to update autostart: " + exception.getMessage());
+                        Platform.runLater(() -> {
+                            AppSettings current = settings;
+                            if (current != null) {
+                                settings = current.withAutostart(autostartEnabled);
+                            }
+                            SettingsWindow currentSettings = settingsWindow;
+                            if (currentSettings != null) {
+                                currentSettings.setAutostartEnabled(autostartEnabled);
+                                currentSettings.setStatus("Autostart update failed: " + exception.getMessage());
+                            }
+                            persistSettingsAsync();
+                        });
+                    }
+                });
+            }
+        }
+
+        persistSettingsAsync();
+    }
+
+    private void applyTheme(AppSettings.ThemeMode mode) {
+        boolean dark = Theme.resolveDark(mode, systemDark);
+        DashboardView view = dashboard;
+        if (view != null) {
+            view.setThemeDark(dark);
+        }
+        HistoryWindow history = historyWindow;
+        if (history != null) {
+            history.setThemeDark(dark);
+        }
+        BillingCycleWindow billing = billingWindow;
+        if (billing != null) {
+            billing.setThemeDark(dark);
+        }
+        SettingsWindow currentSettings = settingsWindow;
+        if (currentSettings != null) {
+            currentSettings.setThemeDark(dark);
+        }
+    }
+
+    private void resolveSystemDarkAsync() {
+        if (systemDarkResolved || systemDarkPending) {
+            return;
+        }
+        ExecutorService executor = ioExecutor;
+        if (executor == null) {
+            return;
+        }
+        systemDarkPending = true;
+        executor.execute(() -> {
+            boolean dark = Theme.detectSystemDark();
+            systemDark = dark;
+            systemDarkResolved = true;
+            systemDarkPending = false;
+            Platform.runLater(() -> {
+                AppSettings current = settings;
+                if (current != null) {
+                    applyTheme(current.theme());
+                }
+            });
+        });
+    }
+
+    private void resetAllData() {
+        ExecutorService executor = ioExecutor;
+        if (executor == null) {
+            return;
+        }
+        executor.execute(() -> {
+            try {
+                usageStore.resetAllData();
+                synchronized (this) {
+                    liveOffPeakBytes.set(0);
+                    livePeakBytes.set(0);
+                    liveCycleBytes.set(0);
+                }
+                Platform.runLater(() -> {
+                    DashboardView view = dashboard;
+                    if (view != null) {
+                        view.updateToday(LocalDate.now(), 0, 0, 0);
+                    }
+                    updateTrayTooltip(0, 0);
+                    SettingsWindow currentSettings = settingsWindow;
+                    if (currentSettings != null) {
+                        currentSettings.setStatus("All usage data reset");
+                    }
+                });
+                System.out.println("all usage data reset");
+            } catch (Exception exception) {
+                System.err.println("Failed to reset data: " + exception.getMessage());
+                Platform.runLater(() -> {
+                    SettingsWindow currentSettings = settingsWindow;
+                    if (currentSettings != null) {
+                        currentSettings.setStatus("Reset failed: " + exception.getMessage());
+                    }
+                });
+            }
+        });
+    }
+
+    private void captureWindowBounds() {
+        Stage stage = window;
+        AppSettings current = settings;
+        if (stage == null || current == null) {
+            return;
+        }
+        settings = current.withWindow(stage.getX(), stage.getY(), stage.getWidth(), stage.getHeight());
+    }
+
+    private void persistSettingsAsync() {
+        AppSettings snapshot = settings;
+        if (snapshot == null) {
+            return;
+        }
+        ExecutorService executor = ioExecutor;
+        if (executor == null) {
+            persistSettingsSync();
+            return;
+        }
+        executor.execute(() -> {
+            try {
+                new SettingsStore().save(AppData.directory(), snapshot);
+            } catch (Exception exception) {
+                System.err.println("Failed to save settings: " + exception.getMessage());
+            }
+        });
+    }
+
+    private void persistSettingsSync() {
+        AppSettings snapshot = settings;
+        if (snapshot == null) {
+            return;
+        }
+        try {
+            new SettingsStore().save(AppData.directory(), snapshot);
+        } catch (Exception exception) {
+            System.err.println("Failed to save settings: " + exception.getMessage());
+        }
+    }
+
+    private static String detectInstallPath() {
+        String packagedPath = System.getProperty("jpackage.app-path");
+        if (packagedPath != null && !packagedPath.isBlank()) {
+            return packagedPath;
+        }
+        String command = ProcessHandle.current().info().command().orElse(null);
+        if (command == null || command.isBlank()) {
+            return null;
+        }
+        Path path = Path.of(command);
+        Path fileName = path.getFileName();
+        if (fileName != null && fileName.toString().equalsIgnoreCase("NetworkUsageWidget.exe")) {
+            return command;
+        }
+        return null;
+    }
+
     private List<DailyRecord> loadDailyHistory() {
         try {
             return usageStore.findAllDaily();
@@ -333,7 +664,7 @@ public class App extends Application {
 
     private BillingCycleWindow.Snapshot loadBillingCycle() {
         try {
-            CycleCalculator.Cycle cycle = CycleCalculator.cycleFor(LocalDate.now());
+            CycleCalculator.Cycle cycle = CycleCalculator.cycleFor(LocalDate.now(), currentCycleStartDay());
             List<DailyRecord> dailyRecords =
                     usageStore.findDailyBetween(cycle.startDate(), cycle.endDate());
             List<CycleRecord> cycles = usageStore.findAllCycles();

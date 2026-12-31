@@ -48,4 +48,22 @@ class CycleCalculatorTest {
         assertTrue(cycle.contains(LocalDate.of(2026, 1, 15)));
         assertFalse(cycle.contains(LocalDate.of(2026, 1, 16)));
     }
+
+    @Test
+    void customCycleStartDayShiftsBoundary() {
+        Cycle first = CycleCalculator.cycleFor(LocalDate.of(2026, 12, 1), 1);
+        assertEquals("2026-12", first.key());
+        assertEquals(LocalDate.of(2026, 12, 1), first.startDate());
+        assertEquals(LocalDate.of(2026, 12, 31), first.endDate());
+
+        Cycle previous = CycleCalculator.cycleFor(LocalDate.of(2026, 11, 30), 1);
+        assertEquals("2026-11", previous.key());
+        assertEquals(LocalDate.of(2026, 11, 1), previous.startDate());
+        assertEquals(LocalDate.of(2026, 11, 30), previous.endDate());
+
+        Cycle tenth = CycleCalculator.cycleFor(LocalDate.of(2026, 12, 9), 10);
+        assertEquals("2026-11", tenth.key());
+        assertEquals(LocalDate.of(2026, 11, 10), tenth.startDate());
+        assertEquals(LocalDate.of(2026, 12, 9), tenth.endDate());
+    }
 }
