@@ -77,8 +77,8 @@ public final class HistoryWindow {
         subtitle.getStyleClass().add("window-subtitle");
         VBox heading = new VBox(3, title, subtitle);
 
-        fromDate.setOnShowing(event -> javafx.application.Platform.runLater(this::applyDatePopupThemes));
-        toDate.setOnShowing(event -> javafx.application.Platform.runLater(this::applyDatePopupThemes));
+        fromDate.setOnShowing(event -> javafx.application.Platform.runLater(() -> Theme.applyDarkToPopups(dark)));
+        toDate.setOnShowing(event -> javafx.application.Platform.runLater(() -> Theme.applyDarkToPopups(dark)));
 
         fromDate.valueProperty().addListener((observable, oldValue, newValue) -> applyFilter());
         toDate.valueProperty().addListener((observable, oldValue, newValue) -> applyFilter());
@@ -152,12 +152,6 @@ public final class HistoryWindow {
     public void setThemeDark(boolean dark) {
         this.dark = dark;
         Theme.applyDark(root, dark);
-        applyDatePopupThemes();
-    }
-
-    private void applyDatePopupThemes() {
-        Theme.applyDarkToPopups(dark);
-        Theme.applyDarkToPopupsDelayed(dark);
     }
 
     private TableView<DailyRecord> buildTable() {

@@ -43,10 +43,11 @@ public final class BillingCycleWindow {
             List<DailyRecord> dailyRecords,
             List<CycleRecord> cycles
     ) {
-        public Snapshot {
-            Objects.requireNonNull(cycle, "cycle");
-            dailyRecords = List.copyOf(dailyRecords);
-            cycles = List.copyOf(cycles);
+        public Snapshot(Cycle cycle, CycleRecord currentCycle, List<DailyRecord> dailyRecords, List<CycleRecord> cycles) {
+            this.cycle = Objects.requireNonNull(cycle, "cycle");
+            this.currentCycle = currentCycle;
+            this.dailyRecords = List.copyOf(dailyRecords);
+            this.cycles = List.copyOf(cycles);
         }
     }
 

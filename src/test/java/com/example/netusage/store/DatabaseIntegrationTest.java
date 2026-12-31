@@ -92,6 +92,22 @@ class DatabaseIntegrationTest {
     }
 
     @Test
+    void resetAllDataClearsDailyAndCycles() throws Exception {
+        ZoneId zoneId = ZoneId.of("UTC");
+        try (Database database = Database.inMemory();
+             UsageStore store = new UsageStore(database, zoneId)) {
+            store.persist(new SampleTotals(Instant.parse("2026-12-06T05:59:59Z"), 123, 456));
+            assertEquals(1, store.findAllDaily().size());
+            assertEquals(1, store.findAllCycles().size());
+
+            store.resetAllData();
+
+            assertTrue(store.findAllDaily().isEmpty());
+            assertTrue(store.findAllCycles().isEmpty());
+        }
+    }
+
+    @Test
     void sixteenthMidnightClosesPreviousCycleAndOpensNextCycle() throws Exception {
         ZoneId zoneId = ZoneId.of("UTC");
         try (Database database = Database.inMemory();

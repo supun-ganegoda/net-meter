@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ExecutorService;
+import java.util.function.IntSupplier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
@@ -32,6 +33,7 @@ public final class UsageStore implements AutoCloseable {
     private final CycleRepository cycleRepository = new CycleRepository();
     private final ExecutorService writeExecutor;
     private final ZoneId zoneId;
+    private volatile IntSupplier cycleStartDaySupplier = () -> CycleCalculator.DEFAULT_CYCLE_START_DAY;
 
     public UsageStore(Database database) {
         this(database, ZoneId.systemDefault());
@@ -64,6 +66,10 @@ public final class UsageStore implements AutoCloseable {
         } catch (RuntimeException exception) {
             System.err.println("Failed to queue sample write: " + exception.getMessage());
         }
+    }
+
+    public void setCycleStartDaySupplier(IntSupplier supplier) {
+        cycleStartDaySupplier = Objects.requireNonNull(supplier, "supplier");
     }
 
     public boolean detectRebootSinceLastRun() throws SQLException {
@@ -103,6 +109,13 @@ public final class UsageStore implements AutoCloseable {
         return database.query(cycleRepository::findAll);
     }
 
+    public void resetAllData() throws SQLException {
+        database.inTransaction(connection -> {
+            dailyRepository.deleteAll(connection);
+            cycleRepository.deleteAll(connection);
+        });
+    }
+
     @Override
     public void close() throws SQLException {
         writeExecutor.shutdown();
@@ -120,7 +133,7 @@ public final class UsageStore implements AutoCloseable {
     void persist(SampleTotals sample) throws SQLException {
         LocalDateTime seenAt = sample.sampledAt().atZone(zoneId).toLocalDateTime();
         LocalDate date = seenAt.toLocalDate();
-        Cycle cycle = CycleCalculator.cycleFor(date);
+        Cycle cycle = CycleCalculator.cycleFor(date, cycleStartDaySupplier.getAsInt());
 
         database.inTransaction(connection -> {
             dailyRepository.addDelta(connection, date, TimeBucket.OFF_PEAK, sample.offPeakBytes(), seenAt);
